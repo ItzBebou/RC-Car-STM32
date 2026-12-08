@@ -59,15 +59,11 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "rc_pwm.h"
-#include "rc_receiver.h"
+#include "rc_hsm.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
-#define LED_PORT        GPIOB
-#define LED_PIN         GPIO_PIN_3
-#define LED_BLINK_MS    250U          /* 2 Hz bei Failsafe */
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
@@ -89,7 +85,6 @@
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 /* USER CODE BEGIN PFP */
-static void Status_LED_Task(void);	//LED gibt BLE-Status aus (connected/disconnected)
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -128,9 +123,7 @@ int main(void)
   MX_GPIO_Init();
   /* USER CODE BEGIN 2 */
 
-    RC_PWM_Init();        /* PWM starten: ESCs 1000 us, Servo 1500 us         */
-    RC_PWM_ArmESCs();     /* blockierend ~3 s Leerlauf -> ESCs armen          */
-    RC_Receiver_Init();   /* Empfang vom HM-10 starten, USART1 + PA9/PA10     */
+    RC_HSM_Init();        /* INIT -> ARMING: PWM starten, ESCs nicht blockierend armen */
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -140,8 +133,7 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-	    RC_Receiver_Task();          /* Frames parsen, Failsafe, PWM nachfuehren */
-	    Status_LED_Task();           /* Verbindungsstatus anzeigen               */
+    RC_HSM_Run();         /* Events (Frame, UART-Fehler, Tick) an die HSM verteilen */
   }
   /* USER CODE END 3 */
 }
@@ -197,32 +189,7 @@ void SystemClock_Config(void)
 }
 
 /* USER CODE BEGIN 4 */
-/**
-  * @brief  Status-LED an PB3 nachfuehren.
-  *         Die Pin-Konfiguration erledigt MX_GPIO_Init() in gpio.c -
-  *         hier wird nur geschaltet.
-  * @retval None
-  */
-static void Status_LED_Task(void)
-{
-  static uint32_t last_toggle = 0;
 
-  if (RC_IsFailsafe())
-  {
-    /* Failsafe: blinken */
-    uint32_t now = HAL_GetTick();
-    if ((now - last_toggle) >= LED_BLINK_MS)
-    {
-      last_toggle = now;
-      HAL_GPIO_TogglePin(LED_PORT, LED_PIN);
-    }
-  }
-  else
-  {
-    /* Verbindung aktiv: dauerhaft an */
-    HAL_GPIO_WritePin(LED_PORT, LED_PIN, GPIO_PIN_SET);
-  }
-}
 /* USER CODE END 4 */
 
 /**

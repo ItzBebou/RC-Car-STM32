@@ -12,11 +12,13 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-void   RC_Receiver_Init(void);   /* USART1 + Interrupt konfigurieren        */
-void   RC_Receiver_Task(void);   /* zyklisch aufrufen: Parser + Failsafe    */
+/* Reine Ereignisquelle fuer die HSM (rc_hsm.c): kein Failsafe, keine PWM. */
+void RC_Receiver_Init(void);     /* USART1 + Interrupt konfigurieren        */
 
-int8_t RC_GetSteer(void);        /* letzter Lenkwert    -100 ... +100       */
-int8_t RC_GetThrottle(void);     /* letzter Gaswert     -100 ... +100       */
-bool   RC_IsFailsafe(void);      /* true = kein gueltiges Frame (Timeout)   */
+/* true = neues gueltiges Frame; steer -100 ... +100, throttle -100 ... +100 */
+bool RC_Receiver_PollFrame(int8_t *steer, int8_t *throttle);
+
+/* true = seit dem letzten Aufruf ist ein UART-Fehler aufgetreten           */
+bool RC_Receiver_TakeUartError(void);
 
 #endif /* RC_RECEIVER_H */

@@ -24,10 +24,10 @@
  *   Werte, damit TIM2 nur einen Initialisierungspfad besitzt.
  *
  * Einbindung:
- *   1. RC_PWM_Init() nach der Takt-Initialisierung aufrufen
- *   2. RC_PWM_ArmESCs() einmalig beim Start (ESC-Arming, ~3 s Neutral)
- *   3. RC_PWM_SetThrottle() / RC_PWM_SetSteer() aus RC_ApplyOutputs()
- *      in rc_receiver.c aufrufen (Werte -100 ... +100)
+ *   Wird ausschliesslich von der Zustandsmaschine (rc_hsm.c) benutzt:
+ *   1. RC_PWM_Init() beim Eintritt in INIT (Fehler -> Zustand ERROR)
+ *   2. ESC-Arming nicht blockierend im Zustand ARMING (3 s Neutral)
+ *   3. RC_PWM_SetDrive() / RC_PWM_SetSteer() in STANDBY und DRIVING
  ******************************************************************************
  */
 
@@ -47,7 +47,7 @@
 /* ========================================================================== */
 /*  Initialisierung                                                           */
 /* ========================================================================== */
-void RC_PWM_Init(void)
+bool RC_PWM_Init(void)
 {
     HAL_StatusTypeDef status_ch1;
     HAL_StatusTypeDef status_ch2;
@@ -59,10 +59,8 @@ void RC_PWM_Init(void)
     status_ch2 = HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_2);
     status_ch4 = HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_4);
 
-    if (status_ch1 != HAL_OK || status_ch2 != HAL_OK || status_ch4 != HAL_OK)
-    {
-        Error_Handler();
-    }
+    return (status_ch1 == HAL_OK) && (status_ch2 == HAL_OK) &&
+           (status_ch4 == HAL_OK);
 }
 
 /* ========================================================================== */
@@ -150,14 +148,4 @@ void RC_PWM_Neutral(void)
     __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_1, ESC_STOP_US);
     __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_2, ESC_STOP_US);
     __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_4, SERVO_CENTER_US);
-}
-
-/* ESC-Arming: Die meisten bidirektionalen Auto-ESCs verlangen beim
- * Einschalten fuer einige Sekunden ein stabiles Neutralsignal, bevor
- * sie den Motor freigeben. Blockierend, daher nur einmal beim Start
- * aufrufen (vor der Hauptschleife).                                          */
-void RC_PWM_ArmESCs(void)
-{
-    RC_PWM_Neutral();
-    HAL_Delay(3000);
 }
