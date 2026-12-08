@@ -15,9 +15,9 @@
  *   "S:<lenkung>,T:<gas>\n"   S: -100 bis +100, T: 0 bis +100
  *   Beispiel: "S:-25,T:60\n"
  *
- * Failsafe:
- *   Kommt laenger als RC_FAILSAFE_MS kein gueltiges Frame an,
- *   werden Lenkung und Gas auf 0 (neutral) gesetzt.
+ * Rolle in der HSM:
+ *   Dieses Modul ist eine reine Ereignisquelle. Failsafe-Timeout und
+ *   PWM-Ausgabe uebernimmt die Zustandsmaschine in rc_hsm.c.
  *
  * HINWEIS zum UART-Handle:
  *   Das Handle heisst bewusst huart1_rc und nicht huart1, weil die von
@@ -34,14 +34,14 @@
  *   Core/Src/stm32l4xx_it.c (Linker-Fehler: multiple definition).
  *
  * Einbindung:
- *   1. RC_Receiver_Init() nach HAL_Init()/SystemClock_Config() aufrufen
- *   2. RC_Receiver_Task() zyklisch in der Hauptschleife aufrufen
+ *   1. RC_Receiver_Init() beim Eintritt in OPERATIONAL (rc_hsm.c)
+ *   2. RC_Receiver_PollFrame() / RC_Receiver_TakeUartError() zyklisch
+ *      aus RC_HSM_Run() abfragen
  ******************************************************************************
  */
 
 #include "stm32l4xx_hal.h"
 #include "rc_receiver.h"
-#include "rc_pwm.h"
 #include <stdint.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -49,7 +49,6 @@
 
 /* ------------------------- Konfiguration --------------------------------- */
 #define RC_BAUDRATE      9600U     /* HM-10 Standard                          */
-#define RC_FAILSAFE_MS   500U      /* Timeout bis Neutralstellung             */
 #define RC_FRAME_MAX     32U       /* max. Framelaenge inkl. '\n'             */
 
 /* ------------------------- Modulzustand ----------------------------------- */
@@ -60,11 +59,7 @@ static char              frame_buf[RC_FRAME_MAX]; /* Zeilenpuffer             */
 static volatile uint8_t  frame_len   = 0;
 static volatile bool     frame_ready = false;
 
-static volatile int8_t   rc_steer    = 0;         /* -100 ... +100            */
-static volatile int8_t   rc_throttle = 0;         /* -100 ... +100            */
-static volatile uint32_t rc_last_frame_tick = 0;  /* HAL_GetTick() beim
-                                                     letzten gueltigen Frame  */
-static volatile bool     rc_failsafe_active = true;
+static volatile bool     uart_error_pending = false; /* -> EV_UART_ERROR   */
 
 //	Einfügung Debugging
 static volatile uint32_t rx_byte_count  = 0;
@@ -109,8 +104,6 @@ void RC_Receiver_Init(void)
     HAL_NVIC_SetPriority(USART1_IRQn, 5, 0);
     HAL_NVIC_EnableIRQ(USART1_IRQn);
     HAL_UART_Receive_IT(&huart1_rc, (uint8_t *)&rx_byte, 1);
-
-    rc_last_frame_tick = HAL_GetTick();
 }
 
 /* ========================================================================== */
@@ -161,6 +154,7 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
     huart->ErrorCode = HAL_UART_ERROR_NONE;
     frame_len = 0;
     rx_error_count++;
+    uart_error_pending = true;
 
     HAL_UART_Receive_IT(huart, (uint8_t *)&rx_byte, 1);
 }
@@ -195,70 +189,29 @@ static bool parse_frame(const char *s, int8_t *steer, int8_t *throttle)
 }
 
 /* ========================================================================== */
-/*  Ausgabe an das PWM-Modul (rc_pwm.c)                                       */
+/*  Ereignis-Abfrage fuer die HSM                                             */
 /* ========================================================================== */
-static void RC_ApplyOutputs(int8_t steer, int8_t throttle)
+bool RC_Receiver_PollFrame(int8_t *steer, int8_t *throttle)
 {
-    RC_PWM_SetSteer(steer);        /* PA3, TIM2_CH4          */
-    RC_PWM_SetDrive(steer, throttle); /* CH1 rechts, CH2 links */
+    if (!frame_ready) return false;
+
+    /* Kopie ziehen, damit der IRQ waehrenddessen weiterschreiben darf */
+    char local[RC_FRAME_MAX];
+    __disable_irq();
+    strncpy(local, frame_buf, RC_FRAME_MAX);
+    local[RC_FRAME_MAX - 1] = '\0';
+    frame_len   = 0;
+    frame_ready = false;
+    __enable_irq();
+
+    if (!parse_frame(local, steer, throttle)) return false;
+    rx_frame_count++;
+    return true;
 }
 
-/* ========================================================================== */
-/*  Zyklischer Task: in der Hauptschleife aufrufen                            */
-/* ========================================================================== */
-void RC_Receiver_Task(void)
+bool RC_Receiver_TakeUartError(void)
 {
-    /* 1) Neues Frame auswerten */
-    if (frame_ready) {
-        int8_t s, t;
-        /* Kopie ziehen, damit der IRQ waehrenddessen weiterschreiben darf */
-        char local[RC_FRAME_MAX];
-        __disable_irq();
-        strncpy(local, frame_buf, RC_FRAME_MAX);
-        frame_len   = 0;
-        frame_ready = false;
-        __enable_irq();
-
-        if (parse_frame(local, &s, &t)) {
-            rc_steer           = s;
-            rc_throttle        = t;
-            rc_last_frame_tick = HAL_GetTick();
-            rc_failsafe_active = false;
-        }
-    }
-
-    /* 2) Failsafe pruefen */
-    if (!rc_failsafe_active &&
-        (HAL_GetTick() - rc_last_frame_tick) > RC_FAILSAFE_MS) {
-        rc_steer           = 0;
-        rc_throttle        = 0;
-        rc_failsafe_active = true;
-        /* Optional: LED setzen oder Fehler loggen */
-    }
-
-    /* 3) Ausgaenge nachfuehren */
-    RC_ApplyOutputs(rc_steer, rc_throttle);
+    if (!uart_error_pending) return false;
+    uart_error_pending = false;
+    return true;
 }
-
-
-//void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
-//{
-//    if (huart->Instance != USART1) return;
-//
-//    rc_rx_errors++;
-//    rc_last_err = huart->ErrorCode;
-//
-//    __HAL_UART_CLEAR_OREFLAG(huart);
-//    __HAL_UART_CLEAR_NEFLAG(huart);
-//    __HAL_UART_CLEAR_FEFLAG(huart);
-//    __HAL_UART_CLEAR_PEFLAG(huart);
-//
-//    frame_len = 0;
-//    HAL_UART_Receive_IT(huart, (uint8_t *)&rx_byte, 1);   /* neu scharfschalten */
-//}
-/* Ende Diagnosezaheler */
-
-/* ------------------------- Getter fuer andere Module ---------------------- */
-int8_t RC_GetSteer(void)      { return rc_steer; }
-int8_t RC_GetThrottle(void)   { return rc_throttle; }
-bool   RC_IsFailsafe(void)    { return rc_failsafe_active; }

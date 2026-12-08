@@ -12,9 +12,9 @@
 #define RC_PWM_H
 
 #include <stdint.h>
+#include <stdbool.h>
 
-void RC_PWM_Init(void);              /* TIM2 + GPIOs konfigurieren, PWM starten */
-void RC_PWM_ArmESCs(void);           /* blockierend: ~3 s Neutral fuer Arming   */
+bool RC_PWM_Init(void);              /* TIM2 + PWM starten; false = Fehler      */
 void RC_PWM_SetDrive(int8_t steer, int8_t throttle); /* elektronisches Diff. */
 void RC_PWM_SetThrottle(int8_t percent);  /* 0 ... +100, negative Werte = Stop */
 void RC_PWM_SetSteer(int8_t percent);     /* -100 ... +100                      */
