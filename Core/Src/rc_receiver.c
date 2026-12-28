@@ -19,6 +19,11 @@
  *   Kommt laenger als RC_FAILSAFE_MS kein gueltiges Frame an,
  *   werden Lenkung und Gas auf 0 (neutral) gesetzt.
  *
+ * Gassperre:
+ *   Nach dem Start und nach jedem Failsafe bleibt das Gas auf 0, bis einmal
+ *   ein gueltiges Frame mit T:0 (oder kleiner) ankommt. Die Lenkung ist
+ *   davon nicht betroffen.
+ *
  * HINWEIS zum UART-Handle:
  *   Das Handle heisst bewusst huart1_rc und nicht huart1, weil die von
  *   CubeMX generierte Datei Core/Src/usart.c bereits ein globales huart1
@@ -65,6 +70,7 @@ static volatile int8_t   rc_throttle = 0;         /* -100 ... +100            */
 static volatile uint32_t rc_last_frame_tick = 0;  /* HAL_GetTick() beim
                                                      letzten gueltigen Frame  */
 static volatile bool     rc_failsafe_active = true;
+static bool              rc_throttle_unlocked = false; /* Gassperre, s. o. */
 
 //	Einfügung Debugging
 static volatile uint32_t rx_byte_count  = 0;
@@ -221,7 +227,10 @@ void RC_Receiver_Task(void)
 
         if (parse_frame(local, &s, &t)) {
             rc_steer           = s;
-            rc_throttle        = t;
+            if (t <= 0) {
+                rc_throttle_unlocked = true;
+            }
+            rc_throttle        = rc_throttle_unlocked ? t : 0;
             rc_last_frame_tick = HAL_GetTick();
             rc_failsafe_active = false;
         }
@@ -233,6 +242,7 @@ void RC_Receiver_Task(void)
         rc_steer           = 0;
         rc_throttle        = 0;
         rc_failsafe_active = true;
+        rc_throttle_unlocked = false;
         /* Optional: LED setzen oder Fehler loggen */
     }
 

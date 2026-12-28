@@ -32,18 +32,15 @@
   * ---------------------------------------------------------------------------
   * REIHENFOLGE DER INITIALISIERUNG - bitte nicht umstellen:
   *
-  *   MX_TIM2_Init()        Timer konfigurieren (CubeMX)
-  *   MX_USART1_UART_Init() UART konfigurieren  (CubeMX)
   *   MX_GPIO_Init()        PB3 als Ausgang     (CubeMX)
-  *   RC_PWM_Init()         PWM-Kanaele starten -> 1000 us an den ESCs
+  *   RC_PWM_Init()         TIM2 konfigurieren, PWM starten -> ESCs 1000 us
   *   RC_PWM_ArmESCs()      BLOCKIEREND ~3 s
-  *   MX_IWDG_Init()        Watchdog ERST JETZT starten
-  *   RC_Receiver_Init()    UART-Empfang starten
+  *   RC_Receiver_Init()    USART1 konfigurieren, Empfang starten
+  *   RC_Watchdog_Init()    Watchdog ERST JETZT starten (~250 ms Timeout)
   *
-  *   Wuerde MX_IWDG_Init() vor dem Arming laufen, loest der Watchdog
+  *   Wuerde RC_Watchdog_Init() vor dem Arming laufen, loest der Watchdog
   *   waehrend der 3 s HAL_Delay() aus und das Board resettet endlos.
-  *   Deshalb ist fuer IWDG in CubeMX "Do Not Generate Function Call"
-  *   gesetzt und der Aufruf steht hier von Hand.
+  *   Aus demselben Grund darf die Hauptschleife nie laenger blockieren.
   * ---------------------------------------------------------------------------
   *
   ******************************************************************************
@@ -61,6 +58,7 @@
 /* USER CODE BEGIN Includes */
 #include "rc_pwm.h"
 #include "rc_receiver.h"
+#include "rc_watchdog.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -131,6 +129,7 @@ int main(void)
     RC_PWM_Init();        /* PWM starten: ESCs 1000 us, Servo 1500 us         */
     RC_PWM_ArmESCs();     /* blockierend ~3 s Leerlauf -> ESCs armen          */
     RC_Receiver_Init();   /* Empfang vom HM-10 starten, USART1 + PA9/PA10     */
+    RC_Watchdog_Init();   /* erst nach dem blockierenden Arming starten       */
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -142,6 +141,7 @@ int main(void)
     /* USER CODE BEGIN 3 */
 	    RC_Receiver_Task();          /* Frames parsen, Failsafe, PWM nachfuehren */
 	    Status_LED_Task();           /* Verbindungsstatus anzeigen               */
+	    RC_Watchdog_Refresh();       /* Watchdog bedienen                        */
   }
   /* USER CODE END 3 */
 }
