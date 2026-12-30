@@ -61,6 +61,7 @@
 /* USER CODE BEGIN Includes */
 #include "rc_pwm.h"
 #include "rc_receiver.h"
+#include "rc_battery.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -128,6 +129,7 @@ int main(void)
   MX_GPIO_Init();
   /* USER CODE BEGIN 2 */
 
+    RC_Battery_Init();    /* ADC fuer die Akkuueberwachung (PA4/PA5)            */
     RC_PWM_Init();        /* PWM starten: ESCs 1000 us, Servo 1500 us         */
     RC_PWM_ArmESCs();     /* blockierend ~3 s Leerlauf -> ESCs armen          */
     RC_Receiver_Init();   /* Empfang vom HM-10 starten, USART1 + PA9/PA10     */
@@ -140,6 +142,7 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+	    RC_Battery_Task();           /* Zellspannungen pruefen                   */
 	    RC_Receiver_Task();          /* Frames parsen, Failsafe, PWM nachfuehren */
 	    Status_LED_Task();           /* Verbindungsstatus anzeigen               */
   }

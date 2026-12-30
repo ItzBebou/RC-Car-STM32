@@ -42,6 +42,7 @@
 #include "stm32l4xx_hal.h"
 #include "rc_receiver.h"
 #include "rc_pwm.h"
+#include "rc_battery.h"
 #include <stdint.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -199,6 +200,8 @@ static bool parse_frame(const char *s, int8_t *steer, int8_t *throttle)
 /* ========================================================================== */
 static void RC_ApplyOutputs(int8_t steer, int8_t throttle)
 {
+    if (RC_Battery_IsCritical()) throttle = 0;  /* Akku leer: nur noch lenken */
+
     RC_PWM_SetSteer(steer);        /* PA3, TIM2_CH4          */
     RC_PWM_SetDrive(steer, throttle); /* CH1 rechts, CH2 links */
 }
